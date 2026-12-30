@@ -1,0 +1,11 @@
+prompt_version: v1
+definition: "Is this company a good potential client for an AI workflow-automation service?"
+criteria:
+  - name: repeatable manual work visible
+    weight: 35
+  - name: growth or hiring signals
+    weight: 25
+  - name: technology readiness
+    weight: 20
+  - name: size and reachability for a small vendor
+    weight: 20

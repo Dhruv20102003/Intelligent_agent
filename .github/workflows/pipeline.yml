@@ -1,0 +1,94 @@
+name: Pipeline Trigger
+
+on:
+  schedule:
+    # Runs every 15 minutes (UTC). Note: GitHub Actions cron can be delayed under load
+    # and is automatically disabled after 60 days without commits in public repositories.
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-trigger
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    name: Wake app and trigger pipeline run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+      API_BEARER_TOKEN: ${{ secrets.API_BEARER_TOKEN }}
+
+    steps:
+      - name: Validate required secrets
+        run: |
+          if [ -z "${APP_BASE_URL}" ]; then
+            echo "::error::APP_BASE_URL secret is not configured."
+            exit 1
+          fi
+          if [ -z "${API_BEARER_TOKEN}" ]; then
+            echo "::error::API_BEARER_TOKEN secret is not configured."
+            exit 1
+          fi
+          case "${APP_BASE_URL}" in
+            https://*) ;;
+            *)
+              echo "::error::APP_BASE_URL must start with https://"
+              exit 1
+              ;;
+          esac
+
+      - name: Wake app through Render cold start
+        run: |
+          BASE_URL="${APP_BASE_URL%/}"
+          HEALTH_URL="${BASE_URL}/healthz"
+          MAX_ATTEMPTS=12
+          SLEEP_SECONDS=10
+
+          for attempt in $(seq 1 "${MAX_ATTEMPTS}"); do
+            code="$(curl -sS --max-time 20 -o /tmp/health.json -w "%{http_code}" "${HEALTH_URL}" || echo "000")"
+            echo "Health probe attempt ${attempt}/${MAX_ATTEMPTS}: HTTP ${code}"
+            if [ "${code}" = "200" ]; then
+              echo "Service is awake."
+              exit 0
+            fi
+            sleep "${SLEEP_SECONDS}"
+          done
+
+          echo "::error::Service did not become healthy at ${HEALTH_URL} after ${MAX_ATTEMPTS} attempts."
+          exit 1
+
+      - name: Trigger pipeline run
+        run: |
+          BASE_URL="${APP_BASE_URL%/}"
+          RUN_URL="${BASE_URL}/api/runs"
+
+          code="$(curl -sS --max-time 30 \
+            -X POST \
+            -H "Authorization: Bearer ${API_BEARER_TOKEN}" \
+            -o /tmp/run_response.json \
+            -w "%{http_code}" \
+            "${RUN_URL}")"
+
+          echo "POST /api/runs returned HTTP ${code}"
+          if [ -f /tmp/run_response.json ]; then
+            cat /tmp/run_response.json
+            echo ""
+          fi
+
+          if [ "${code}" = "202" ]; then
+            echo "Pipeline run accepted."
+            exit 0
+          fi
+
+          if [ "${code}" = "409" ]; then
+            echo "Another pipeline run is already active (likely started by the 60s poller). Skipping cleanly."
+            exit 0
+          fi
+
+          echo "::error::Unexpected HTTP status ${code} from POST /api/runs"
+          exit 1
