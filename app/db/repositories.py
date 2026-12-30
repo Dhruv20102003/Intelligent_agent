@@ -69,7 +69,9 @@ def compute_input_hash(name: str, website: str | None) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def upsert_company(session: Session, *, name: str, website: str | None = None) -> tuple[Company, str]:
+def upsert_company(
+    session: Session, *, name: str, website: str | None = None
+) -> tuple[Company, str]:
     """Upsert a company row by company_key.
 
     Returns `(company, action)` where action is `'inserted'`, `'updated'`, or `'unchanged'`.
@@ -117,12 +119,14 @@ def upsert_company(session: Session, *, name: str, website: str | None = None) -
     else:
         existing_check = session.scalar(select(Company).where(Company.company_key == company_key))
         if existing_check is None:
-            company = Company(**values)
-            session.add(company)
+            new_company = Company(**values)
+            session.add(new_company)
             session.flush()
-            return company, "inserted"
+            return new_company, "inserted"
 
-    company = session.scalar(select(Company).where(Company.company_key == company_key))
+    company: Company | None = session.scalar(
+        select(Company).where(Company.company_key == company_key)
+    )
     if company is None:
         raise RuntimeError("Company row disappeared after upsert.")
 

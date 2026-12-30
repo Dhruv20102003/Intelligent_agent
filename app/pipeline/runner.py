@@ -259,6 +259,10 @@ def _sync_sheet_updates(
         counts["sheet_duplicate_keys"] = len(report.duplicate_keys)
 
 
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
 async def run_pipeline(
     *,
     trigger: str,
@@ -280,7 +284,7 @@ async def run_pipeline(
     cfg = config if config is not None else PipelineConfig()
     collector = collect_signals_fn if collect_signals_fn is not None else default_collect_signals
     resolver = resolve_website_fn if resolve_website_fn is not None else _default_resolve_website
-    current_time = (lambda: datetime.now(UTC)) if now_fn is None else now_fn
+    current_time: Callable[[], datetime] = _utc_now if now_fn is None else now_fn
 
     counts: dict[str, Any] = {
         "inserted": 0,

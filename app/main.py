@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import httpx
 import structlog
@@ -149,7 +149,11 @@ def create_app(
 ) -> FastAPI:
     """Create and configure the FastAPI app instance."""
     resolved = settings if settings is not None else get_settings()
-    cleanup_fn: Callable[[], None] = lambda: None
+
+    def _noop_cleanup() -> None:
+        return None
+
+    cleanup_fn: Callable[[], None] = _noop_cleanup
     if services is not None:
         app_services = services
     else:
@@ -193,10 +197,8 @@ def create_app(
             stop_event.set()
             if poller_task is not None:
                 poller_task.cancel()
-                try:
+                with suppress(asyncio.CancelledError):
                     await poller_task
-                except asyncio.CancelledError:
-                    pass
             cleanup_fn()
             logger.info("app_stopping", app_name=resolved.app_name)
 

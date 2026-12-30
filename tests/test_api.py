@@ -52,7 +52,7 @@ def test_api_runs_requires_bearer_token_and_fails_closed() -> None:
     # No API_BEARER_TOKEN configured -> 503 fail-closed.
     unauth_app = create_app(
         settings=Settings(
-            _env_file=None,
+            _env_file=None,  # type: ignore[call-arg]
             app_env="test",
             log_level="WARNING",
             enable_internal_poller=False,
@@ -65,7 +65,7 @@ def test_api_runs_requires_bearer_token_and_fails_closed() -> None:
     token = "test-bearer-token-value-123"
     app = create_app(
         settings=Settings(
-            _env_file=None,
+            _env_file=None,  # type: ignore[call-arg]
             app_env="test",
             log_level="WARNING",
             enable_internal_poller=False,
@@ -97,7 +97,7 @@ def test_api_runs_returns_409_when_another_run_is_active() -> None:
     token = "active-run-test-token"
     app = create_app(
         settings=Settings(
-            _env_file=None,
+            _env_file=None,  # type: ignore[call-arg]
             app_env="test",
             log_level="WARNING",
             enable_internal_poller=False,
@@ -141,7 +141,7 @@ def test_companies_endpoints_filter_detail_and_refresh() -> None:
     token = "refresh-test-token"
     app = create_app(
         settings=Settings(
-            _env_file=None,
+            _env_file=None,  # type: ignore[call-arg]
             app_env="test",
             log_level="WARNING",
             enable_internal_poller=False,
@@ -205,7 +205,7 @@ def test_dashboard_escapes_xss_hides_token_and_sets_security_headers() -> None:
 
     app = create_app(
         settings=Settings(
-            _env_file=None,
+            _env_file=None,  # type: ignore[call-arg]
             app_env="test",
             log_level="WARNING",
             enable_internal_poller=False,
@@ -231,7 +231,7 @@ def test_ui_run_now_button_is_rate_limited_to_once_per_2_minutes() -> None:
     services, _sf = _make_services(clock_value=clock)
     app = create_app(
         settings=Settings(
-            _env_file=None,
+            _env_file=None,  # type: ignore[call-arg]
             app_env="test",
             log_level="WARNING",
             enable_internal_poller=False,

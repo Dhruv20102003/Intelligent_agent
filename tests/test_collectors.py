@@ -280,15 +280,16 @@ def test_wikidata_lookup_verifies_match_and_rejects_ambiguous_or_mismatch() -> N
         if url.startswith("https://acme.example"):
             return httpx.Response(
                 200,
-                text="<html><head><title>Acme Official Site</title></head><body>Welcome</body></html>",
+                text=(
+                    "<html><head><title>Acme Official Site</title></head>"
+                    "<body>Welcome</body></html>"
+                ),
             )
         return httpx.Response(404)
 
     async def _run() -> None:
         async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-            found = await resolve_official_website(
-                client, "Acme Corp", resolver=_public_resolver
-            )
+            found = await resolve_official_website(client, "Acme Corp", resolver=_public_resolver)
             assert found == "https://acme.example"
 
             ambiguous = await resolve_official_website(

@@ -77,11 +77,11 @@ def _find_about_link(base_url: str, links: list[tuple[str, str]]) -> str | None:
             continue
         path_lower = parts.path.lower()
         label_lower = label.lower()
-        if any(k in path_lower for k in ("/about", "/company", "/who-we-are")) or (
+        is_about = any(k in path_lower for k in ("/about", "/company", "/who-we-are")) or (
             "about" in label_lower and len(label_lower) <= 24
-        ):
-            if candidate.rstrip("/") != base_url.rstrip("/"):
-                return candidate
+        )
+        if is_about and candidate.rstrip("/") != base_url.rstrip("/"):
+            return candidate
     return None
 
 

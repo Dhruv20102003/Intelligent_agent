@@ -107,7 +107,11 @@ def test_judge_drops_fake_quotes_recomputes_score_and_caps_confidence() -> None:
             {"name": "repeatable manual work visible", "points": 80, "reason": "clamped to 35"},
             {"name": "growth or hiring signals", "points": 20, "reason": "hiring 4 coordinators"},
             {"name": "technology readiness", "points": 10, "reason": "unknown"},
-            {"name": "size and reachability for a small vendor", "points": 15, "reason": "mid-size"},
+            {
+                "name": "size and reachability for a small vendor",
+                "points": 15,
+                "reason": "mid-size",
+            },
             {"name": "invented bonus criterion", "points": 50, "reason": "must be ignored"},
         ],
         "evidence": [
@@ -195,9 +199,7 @@ def test_judge_retries_once_with_validation_error_then_falls_back() -> None:
             "score": 50,
             "confidence": 0.8,
             "criteria": [{"name": "repeatable manual work visible", "points": 30, "reason": "ok"}],
-            "evidence": [
-                {"claim": "Manual work", "signal_id": 1, "quote": "manual invoice entry"}
-            ],
+            "evidence": [{"claim": "Manual work", "signal_id": 1, "quote": "manual invoice entry"}],
             "reasoning": "Clear manual operations.",
             "follow_up_question": "How long does entry take?",
         }

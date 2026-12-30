@@ -209,7 +209,9 @@ async def trigger_ui_run(request: Request) -> Response:
         return _render_dashboard(context, status_code=status.HTTP_429_TOO_MANY_REQUESTS)
 
     if services.session_factory is None or services.run_executor is None:
-        return RedirectResponse(url="/?notice=not_configured", status_code=status.HTTP_303_SEE_OTHER)
+        return RedirectResponse(
+            url="/?notice=not_configured", status_code=status.HTTP_303_SEE_OTHER
+        )
 
     try:
         with session_scope(services.session_factory) as session:

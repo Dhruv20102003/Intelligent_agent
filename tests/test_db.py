@@ -90,7 +90,9 @@ def test_upsert_company_is_idempotent_and_resets_on_change(
         assert company.attempts == 2
 
     with session_scope(session_factory) as session:
-        company, action = upsert_company(session, name="Acme Corporation", website="https://acme.com")
+        company, action = upsert_company(
+            session, name="Acme Corporation", website="https://acme.com"
+        )
         assert action == "updated"
         assert company.status == "pending"
         assert company.attempts == 0

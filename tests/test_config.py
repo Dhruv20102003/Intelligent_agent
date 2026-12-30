@@ -7,7 +7,7 @@ from app.config import Settings
 
 
 def test_settings_defaults() -> None:
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
 
     assert settings.app_name == "company-intelligence-agent"
     assert settings.app_env == "development"
@@ -22,7 +22,7 @@ def test_settings_reads_and_normalizes_env(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("PORT", "8080")
     monkeypatch.setenv("RUN_BROWSER_SMOKE_ON_STARTUP", "true")
 
-    settings = Settings(_env_file=None)
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
 
     assert settings.app_env == "production"
     assert settings.log_level == "DEBUG"
@@ -34,4 +34,4 @@ def test_settings_rejects_invalid_log_level(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("LOG_LEVEL", "LOUD")
 
     with pytest.raises(ValidationError):
-        Settings(_env_file=None)
+        Settings(_env_file=None)  # type: ignore[call-arg]
