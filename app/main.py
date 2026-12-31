@@ -3,10 +3,12 @@
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 
 import httpx
 import structlog
 from fastapi import FastAPI, Request, Response
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.api.rate_limit import CooldownRateLimiter
@@ -230,6 +232,8 @@ def create_app(
         """Liveness probe — must never touch the database or external services."""
         return {"status": "ok"}
 
+    static_dir = Path(__file__).resolve().parent / "static"
+    application.mount("/static", StaticFiles(directory=str(static_dir)), name="static")
     application.include_router(router)
     return application
 

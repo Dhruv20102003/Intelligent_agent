@@ -254,3 +254,35 @@ def test_ui_run_now_button_is_rate_limited_to_once_per_2_minutes() -> None:
         third = client.post("/ui/runs", follow_redirects=False)
         assert third.status_code == 303
         assert third.headers["location"] == "/?notice=started"
+
+
+def test_static_dashboard_js_served_and_csp_unchanged() -> None:
+    expected_csp = (
+        "default-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'"
+    )
+    services, _sf = _make_services()
+    app = create_app(
+        settings=Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            app_env="test",
+            log_level="WARNING",
+            enable_internal_poller=False,
+        ),
+        services=services,
+    )
+    with TestClient(app) as client:
+        js_resp = client.get("/static/dashboard.js")
+        assert js_resp.status_code == 200
+        assert "javascript" in js_resp.headers["content-type"].lower()
+        assert "DOMParser" in js_resp.text
+        assert "innerHTML" not in js_resp.text.replace("no innerHTML", "")
+        assert js_resp.headers["Content-Security-Policy"] == expected_csp
+
+        html_resp = client.get("/")
+        assert html_resp.status_code == 200
+        assert html_resp.headers["Content-Security-Policy"] == expected_csp
+        body = html_resp.text
+        assert '<script src="/static/dashboard.js" defer></script>' in body
+        assert "<noscript>" in body and 'http-equiv="refresh"' in body
+        assert "onclick=" not in body.lower()
+        assert "<script>" not in body.lower()
