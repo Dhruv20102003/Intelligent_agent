@@ -89,7 +89,7 @@ migrations/          Alembic config & reversible initial schema (0001_initial_sc
 scripts/             smoke_browser.py (RSS probe), verify_deploy.py (live E2E check)
 tests/               Offline pytest suite (no API keys or network required)
 .github/workflows/   ci.yml (lint/type/test/secret-scan/docker), pipeline.yml (15m cron)
-Dockerfile           python:3.12-slim + Chromium headless shell, non-root UID 1000
+Dockerfile           mcr.microsoft.com/playwright/python:v1.66.1-noble, non-root pwuser
 render.yaml          Render free Docker web service Blueprint
 ```
 
@@ -133,7 +133,7 @@ Copy `.env.example` to `.env` locally. **Never commit `.env` or service-account 
 | `MAX_SHEET_ROWS_PER_RUN` | No | `.env`, Render | Default `500` |
 | `FIT_CONFIG_PATH` | No | `.env`, Render | Default `config/fit.yaml` |
 | `API_BEARER_TOKEN` | Yes | `.env`, Render, **GitHub Secrets** | Generate via `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
-| `APP_BASE_URL` | Yes | **GitHub Secrets** | Live `https://...onrender.com` URL (no trailing slash) |
+| `APP_BASE_URL` | Yes | **GitHub Secrets** | Live `https://<your-app>.onrender.com` URL (no trailing slash) |
 | `ENABLE_INTERNAL_POLLER` | No | `.env`, Render | Default `true` |
 | `POLL_INTERVAL_SECONDS` | No | `.env`, Render | Default `60` |
 | `UI_RUN_COOLDOWN_SECONDS` | No | `.env`, Render | Default `120` |
@@ -214,7 +214,7 @@ The script reports `python_rss_mb`, `children_rss_mb`, `total_rss_mb`, and `elap
 
 - **No Redis, Celery, Kubernetes, LangChain, or SPA framework**: Postgres handles durable queues, leases, and single-run locking (`uq_runs_single_active`); FastAPI + Jinja2 serves the dashboard cleanly with zero build step. Fewer moving parts = easier to reason about and free to host.
 - **Sync SQLAlchemy 2 + Psycopg 3 (instead of async SQLAlchemy + `asyncpg`)**: One driver handles both Alembic migrations and runtime queries, directly supports Neon's `sslmode=require`, sets `prepare_threshold=None` on `-pooler` endpoints, and avoids `greenlet`/`MissingGreenlet` complexity at low QPS.
-- **`python:3.12-slim` + `playwright install chromium --only-shell`**: Much smaller image and faster Render cold starts than `mcr.microsoft.com/playwright/python`, which bundles full Chromium, Firefox, and WebKit.
+- **Official `mcr.microsoft.com/playwright/python:v1.66.1-noble` base image**: Installing Chromium on a slim Python base image failed during the build (exit code 127). The official image already includes Chromium and its system libraries; the trade-off is a larger image and slower deploys.
 - **Lazy single Chromium browser**: Only launched when a claimed company actually needs scraping; idle 60-second polls use 0 MB of browser RAM.
 - **Plain `httpx` REST for Gemini & Groq**: Avoids heavy SDK dependency trees, exposes `Retry-After` headers directly on HTTP `429`, and keeps testing trivial with `httpx.MockTransport`.
 - **`value_input_option=RAW` + individual A1 cells**: Prevents formula injection (`=IMPORTDATA(...)`) and guarantees user columns inserted between output columns are never overwritten.
@@ -227,7 +227,7 @@ The script reports `python_rss_mb`, `children_rss_mb`, `total_rss_mb`, and `elap
 - **DNS-rebinding risk (residual TOCTOU)**: `app/security/url_guard.py` resolves and validates DNS *before* `httpx` or Chromium opens the TCP socket. A malicious domain with TTL=0 could return a public IP during validation and rebind to `127.0.0.1` or `169.254.169.254` during connect. Fully eliminating this requires pinning the resolved IP at socket-connect time or routing egress through a hardened proxy.
 - **GitHub Actions cron caveats**: Cron runs (`*/15 * * * *`) can be **delayed under load** and are **automatically disabled after 60 days without new commits** in public repositories (re-enable in Actions UI or via `gh workflow enable`).
 - **Render free-tier constraints**: 512 MB RAM, 0.1 CPU, spins down after 15 minutes of inactivity (~30–60s cold start), 750 free instance hours/month, ephemeral disk, and no SSH/Shell.
-- **Chromium `--no-sandbox` inside Render**: Render restricts Linux user namespaces, so Chromium's inner sandbox is disabled. The container itself still runs as non-root `appuser` (UID 1000).
+- **Chromium `--no-sandbox` inside Render**: Render restricts Linux user namespaces, so Chromium's inner sandbox is disabled. The container itself still runs as non-root `pwuser`.
 - **Free-tier LLM privacy & quotas**: Gemini and Groq adjust free-tier RPM/TPM/RPD dynamically, and free-tier prompts/outputs may be used for product improvement — only send public web signals.
 - **SQLite unit tests vs Postgres locking**: Tests verify lease math, expiry, and `max_attempts` on SQLite; concurrent `FOR UPDATE SKIP LOCKED` behavior is exercised only on PostgreSQL (Neon).
 - **`gitleaks-action@v3` licensing**: Free for personal GitHub accounts; organization repos require `GITLEAKS_LICENSE` or running the MIT `gitleaks` CLI directly.

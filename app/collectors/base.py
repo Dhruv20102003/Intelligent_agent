@@ -10,7 +10,7 @@ import httpx
 
 from app.security.url_guard import Resolver, URLValidationError, async_validate_url
 
-USER_AGENT = "CompanyIntelligenceAgent/0.1 (+https://github.com/example/company-intel-agent)"
+USER_AGENT = "CompanyIntelligenceAgent/0.1 (+https://github.com/Dhruv20102003/Intelligent_agent)"
 MAX_SIGNAL_CHARS = 4000
 MAX_RESPONSE_BYTES = 1_000_000
 DEFAULT_TIMEOUT_SECONDS = 15.0
