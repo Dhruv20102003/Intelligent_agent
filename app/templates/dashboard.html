@@ -5,289 +5,1038 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Company-Intelligence Agent</title>
-  {# Reload every 5s while work is in progress, every 30s when idle #}
-  {% set busy = (last_run and last_run.status == 'running') or companies | selectattr('status', 'in', ['pending',
-  'processing']) | list %}
-  <meta http-equiv="refresh"
-    content="{{ 5 if busy else 30 }};url=/{% if status_filter %}?status={{ status_filter }}{% endif %}">
+  {% set busy = (last_run and last_run.status == 'running') or (companies | selectattr('status', 'in', ['pending', 'processing']) | list | length > 0) %}
+  <noscript>
+    <meta http-equiv="refresh"
+      content="{{ 5 if busy else 30 }};url=/{% if status_filter %}?status={{ status_filter }}{% endif %}">
+  </noscript>
   <style>
     :root {
-      color-scheme: light dark;
-      --bg: #0f172a;
-      --card: #1e293b;
-      --border: #334155;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --ok: #22c55e;
-      --warn: #f59e0b;
-      --bad: #ef4444;
+      color-scheme: dark;
+      --bg: #070b18;
+      --bg-glow-1: rgba(34, 211, 238, 0.10);
+      --bg-glow-2: rgba(139, 92, 246, 0.12);
+      --surface: rgba(13, 21, 44, 0.72);
+      --surface-strong: rgba(17, 27, 54, 0.86);
+      --border: rgba(230, 237, 247, 0.10);
+      --border-strong: rgba(230, 237, 247, 0.20);
+      --text: #e6edf7;
+      --muted: #8a98b3;
+      --cyan: #22d3ee;
+      --violet: #8b5cf6;
+      --fit: #22c55e;
+      --fit-text: #86efac;
+      --fit-bg: rgba(34, 197, 94, 0.12);
+      --fit-border: rgba(34, 197, 94, 0.40);
+      --not-fit: #ef4444;
+      --not-fit-text: #fca5a5;
+      --not-fit-bg: rgba(239, 68, 68, 0.12);
+      --not-fit-border: rgba(239, 68, 68, 0.40);
+      --unclear: #f59e0b;
+      --unclear-text: #fde68a;
+      --unclear-bg: rgba(245, 158, 11, 0.12);
+      --unclear-border: rgba(245, 158, 11, 0.40);
+      --radius: 16px;
+      --radius-sm: 10px;
+      --space-1: 8px;
+      --space-2: 16px;
+      --space-3: 24px;
+      --space-4: 32px;
+      --space-5: 40px;
     }
 
-    * {
+    *,
+    *::before,
+    *::after {
       box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
     }
 
     body {
       margin: 0;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.55;
       color: var(--text);
-      line-height: 1.5;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 65% 50% at 12% 0%, var(--bg-glow-1), transparent 60%),
+        radial-gradient(ellipse 60% 45% at 88% 8%, var(--bg-glow-2), transparent 60%);
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Background network canvas & soft cursor glow */
+    #bg-network {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    #cursor-glow {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 440px;
+      height: 440px;
+      border-radius: 50%;
+      background: radial-gradient(
+        circle,
+        rgba(34, 211, 238, 0.11) 0%,
+        rgba(139, 92, 246, 0.06) 42%,
+        transparent 70%
+      );
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0;
+      transform: translate3d(-9999px, -9999px, 0);
+      transition: opacity 240ms ease;
+    }
+
+    #cursor-glow.visible {
+      opacity: 1;
+    }
+
+    /* Moving top activity line shown while work is running/pending/processing */
+    .activity-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      z-index: 50;
+      overflow: hidden;
+      background: rgba(34, 211, 238, 0.08);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 240ms ease;
+    }
+
+    .activity-bar.is-busy {
+      opacity: 1;
+    }
+
+    .activity-bar::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 40%;
+      background: linear-gradient(90deg, transparent, var(--cyan), var(--violet), transparent);
+      transform: translateX(-120%);
+      animation: progress-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+    }
+
+    @keyframes progress-sweep {
+      0% {
+        transform: translateX(-120%);
+      }
+      100% {
+        transform: translateX(350%);
+      }
     }
 
     .wrap {
-      max-width: 1080px;
+      position: relative;
+      z-index: 1;
+      max-width: 1120px;
       margin: 0 auto;
-      padding: 1.5rem;
+      padding: var(--space-4) var(--space-2) var(--space-5);
     }
 
-    header {
+    /* Accessible keyboard focus */
+    :focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 3px;
+    }
+
+    /* Header */
+    .hero {
       display: flex;
       flex-wrap: wrap;
-      gap: 1rem;
+      gap: var(--space-2);
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 1.25rem;
+      margin-bottom: var(--space-3);
+      padding-bottom: var(--space-3);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--cyan);
+    }
+
+    .eyebrow-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 12px var(--cyan);
     }
 
     h1 {
-      font-size: 1.4rem;
       margin: 0;
+      font-size: clamp(1.5rem, 3vw, 2rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--text);
     }
 
     .sub {
+      margin: 0;
+      font-size: 14px;
       color: var(--muted);
-      font-size: 0.9rem;
-      margin: 0.25rem 0 0;
     }
 
-    button {
-      background: var(--accent);
-      color: #082f49;
-      border: 0;
-      border-radius: 6px;
-      padding: 0.55rem 1rem;
-      font-weight: 600;
+    .hero-actions {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      flex-shrink: 0;
+    }
+
+    .btn-primary {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-1);
+      min-height: 44px;
+      padding: 0 var(--space-3);
+      border: 1px solid rgba(34, 211, 238, 0.45);
+      border-radius: var(--radius-sm);
+      background: linear-gradient(135deg, var(--cyan), var(--violet));
+      color: #050a18;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
       cursor: pointer;
+      box-shadow: 0 8px 24px rgba(34, 211, 238, 0.18);
+      transition: transform 180ms ease, box-shadow 200ms ease, filter 180ms ease;
     }
 
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 12px 28px rgba(34, 211, 238, 0.28), 0 0 0 1px rgba(139, 92, 246, 0.45);
+      filter: brightness(1.06);
+    }
+
+    .btn-primary:active {
+      transform: translateY(0);
+    }
+
+    /* Notices */
     .notice {
-      padding: 0.75rem 1rem;
-      border-radius: 6px;
-      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: var(--space-1);
+      margin-bottom: var(--space-2);
+      padding: 12px var(--space-2);
+      border-radius: var(--radius-sm);
       border: 1px solid var(--border);
-      background: var(--card);
+      background: var(--surface-strong);
+      backdrop-filter: blur(12px);
+      font-size: 14px;
     }
 
     .notice.ok {
-      border-color: var(--ok);
+      border-color: var(--fit-border);
+      color: var(--fit-text);
     }
 
     .notice.warn {
-      border-color: var(--warn);
+      border-color: var(--unclear-border);
+      color: var(--unclear-text);
     }
 
     .notice.error {
-      border-color: var(--bad);
+      border-color: var(--not-fit-border);
+      color: var(--not-fit-text);
     }
 
+    /* Glass cards + subtle mouse tilt & radial highlight */
     .card {
-      background: var(--card);
+      position: relative;
+      background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 1rem 1.1rem;
-      margin-bottom: 1rem;
+      border-radius: var(--radius);
+      padding: var(--space-3);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      box-shadow: 0 12px 32px rgba(2, 6, 20, 0.42);
+      overflow: hidden;
+      transition: border-color 200ms ease, box-shadow 200ms ease;
     }
 
-    .meta {
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      background: radial-gradient(
+        340px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(34, 211, 238, 0.11),
+        rgba(139, 92, 246, 0.04) 45%,
+        transparent 72%
+      );
+      opacity: 0;
+      transition: opacity 220ms ease;
+    }
+
+    .card:hover {
+      border-color: var(--border-strong);
+    }
+
+    .card.is-tilting {
+      transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+      transition: border-color 200ms ease, box-shadow 200ms ease, transform 120ms ease-out;
+      will-change: transform;
+    }
+
+    .card.is-tilting::before {
+      opacity: 1;
+    }
+
+    .card-enter {
+      animation: card-in 420ms cubic-bezier(0.22, 1, 0.36, 1) var(--stagger, 0ms) both;
+    }
+
+    @keyframes card-in {
+      from {
+        opacity: 0;
+        transform: translateY(16px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* Last run panel */
+    .run-panel {
+      margin-bottom: var(--space-3);
+    }
+
+    .run-header {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.6rem;
+      justify-content: space-between;
       align-items: center;
-      font-size: 0.85rem;
+      gap: var(--space-1);
+      margin-bottom: var(--space-2);
     }
 
-    .badge {
-      display: inline-block;
-      padding: 0.15rem 0.5rem;
-      border-radius: 999px;
-      font-size: 0.75rem;
+    .section-label {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .run-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1) var(--space-2);
+      font-size: 14px;
+    }
+
+    .run-id {
       font-weight: 600;
-      border: 1px solid var(--border);
       color: var(--text);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+      gap: var(--space-1);
+      margin-top: var(--space-2);
+    }
+
+    .stat {
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(7, 11, 24, 0.45);
+    }
+
+    .stat-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .stat-value {
+      display: block;
+      margin-top: 2px;
+      font-size: 20px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    /* Badges with pulsing dot for running / processing */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      border: 1px solid var(--border);
+      background: rgba(7, 11, 24, 0.55);
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .badge-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
     }
 
     .badge.fit,
     .badge.done,
     .badge.completed {
-      border-color: var(--ok);
-      color: #86efac;
+      border-color: var(--fit-border);
+      background: var(--fit-bg);
+      color: var(--fit-text);
     }
 
     .badge.unclear,
     .badge.pending,
     .badge.processing,
     .badge.needs_website {
-      border-color: var(--warn);
-      color: #fde68a;
+      border-color: var(--unclear-border);
+      background: var(--unclear-bg);
+      color: var(--unclear-text);
     }
 
     .badge.not_fit,
     .badge.failed {
-      border-color: var(--bad);
-      color: #fca5a5;
+      border-color: var(--not-fit-border);
+      background: var(--not-fit-bg);
+      color: var(--not-fit-text);
+    }
+
+    .badge.running {
+      border-color: rgba(34, 211, 238, 0.5);
+      background: rgba(34, 211, 238, 0.14);
+      color: var(--cyan);
+    }
+
+    .badge.running .badge-dot,
+    .badge.processing .badge-dot {
+      animation: pulse-dot 1.4s ease-in-out infinite;
+      box-shadow: 0 0 8px currentColor;
+    }
+
+    @keyframes pulse-dot {
+      0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 0.4;
+        transform: scale(1.35);
+      }
+    }
+
+    /* Filter pills */
+    .filters-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      margin-bottom: var(--space-2);
     }
 
     .filters {
       display: flex;
       flex-wrap: wrap;
-      gap: 0.5rem;
-      margin: 1rem 0;
+      gap: var(--space-1);
     }
 
     .filters a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(13, 21, 44, 0.55);
       color: var(--muted);
       text-decoration: none;
-      font-size: 0.85rem;
-      padding: 0.25rem 0.65rem;
-      border: 1px solid var(--border);
-      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      transition: color 180ms ease, border-color 180ms ease, background 180ms ease, transform 180ms ease;
+    }
+
+    .filters a:hover {
+      color: var(--text);
+      border-color: rgba(34, 211, 238, 0.45);
+      background: rgba(34, 211, 238, 0.08);
+      transform: translateY(-1px);
     }
 
     .filters a.active {
       color: var(--text);
-      border-color: var(--accent);
+      border-color: var(--cyan);
+      background: linear-gradient(135deg, rgba(34, 211, 238, 0.20), rgba(139, 92, 246, 0.20));
+      box-shadow: 0 0 16px rgba(34, 211, 238, 0.14);
+    }
+
+    .live-indicator {
+      font-size: 12px;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* Company cards */
+    .companies-list {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .company-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: var(--space-2);
+    }
+
+    .company-identity {
+      min-width: 0;
+      flex: 1 1 240px;
+    }
+
+    .company-title-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-1);
+    }
+
+    .company-name {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      overflow-wrap: anywhere;
+    }
+
+    .company-site {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--cyan);
+      overflow-wrap: anywhere;
+    }
+
+    /* Score ring + confidence bar */
+    .metrics {
+      display: flex;
+      align-items: center;
+      gap: var(--space-2);
+      flex-shrink: 0;
+    }
+
+    .score-ring {
+      position: relative;
+      width: 64px;
+      height: 64px;
+      flex-shrink: 0;
+    }
+
+    .score-ring svg {
+      width: 64px;
+      height: 64px;
+      transform: rotate(-90deg);
+    }
+
+    .ring-track {
+      fill: none;
+      stroke: rgba(230, 237, 247, 0.12);
+      stroke-width: 5;
+    }
+
+    .ring-progress {
+      fill: none;
+      stroke: var(--cyan);
+      stroke-width: 5;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 800ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .score-ring.fit .ring-progress {
+      stroke: var(--fit);
+    }
+
+    .score-ring.not_fit .ring-progress {
+      stroke: var(--not-fit);
+    }
+
+    .score-ring.unclear .ring-progress {
+      stroke: var(--unclear);
+    }
+
+    .ring-label {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .ring-value {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .ring-max {
+      font-size: 10px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .confidence-box {
+      min-width: 112px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .confidence-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: var(--space-1);
+      font-size: 12px;
+    }
+
+    .confidence-val {
+      font-weight: 600;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .confidence-track {
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(230, 237, 247, 0.12);
+      overflow: hidden;
+    }
+
+    .confidence-fill {
+      height: 100%;
+      width: calc(var(--conf, 0) * 100%);
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--violet), var(--cyan));
+      transform-origin: left center;
+      transition: width 700ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .model-tag {
+      font-size: 12px;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+
+    /* Verdict body */
+    .reasoning {
+      margin: var(--space-2) 0 0;
+      color: var(--text);
+      font-size: 15px;
+    }
+
+    .follow-up {
+      margin: var(--space-2) 0 0;
+      padding: 12px var(--space-2);
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(139, 92, 246, 0.28);
+      background: rgba(139, 92, 246, 0.08);
+      font-size: 14px;
+      color: var(--text);
+    }
+
+    .follow-up strong {
+      color: #c4b5fd;
+      margin-right: 4px;
+    }
+
+    .evidence-block {
+      margin-top: var(--space-2);
     }
 
     .evidence {
-      margin: 0.6rem 0 0;
-      padding-left: 1.2rem;
+      list-style: none;
+      margin: var(--space-1) 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+    }
+
+    .evidence li {
+      padding: 12px var(--space-2);
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(7, 11, 24, 0.45);
+      font-size: 13px;
+    }
+
+    .evidence-claim {
       color: var(--muted);
-      font-size: 0.9rem;
+      display: block;
+      overflow-wrap: anywhere;
+    }
+
+    .evidence-sig {
+      display: inline-block;
+      margin-right: 6px;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(34, 211, 238, 0.12);
+      color: var(--cyan);
+      font-size: 11px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
     }
 
     .evidence blockquote {
-      margin: 0.2rem 0 0.4rem;
-      padding-left: 0.6rem;
-      border-left: 2px solid var(--border);
+      margin: 6px 0 0;
+      padding-left: 12px;
+      border-left: 2px solid var(--violet);
       color: var(--text);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+
+    .error-text {
+      margin: var(--space-2) 0 0;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--not-fit-border);
+      background: var(--not-fit-bg);
+      color: var(--not-fit-text);
+      font-size: 13px;
+      overflow-wrap: anywhere;
     }
 
     .muted {
       color: var(--muted);
-      font-size: 0.85rem;
+      font-size: 13px;
     }
 
-    a.site {
-      color: var(--accent);
-      text-decoration: none;
-      word-break: break-all;
+    .empty-state {
+      text-align: center;
+      padding: var(--space-4) var(--space-2);
+      color: var(--muted);
+    }
+
+    /* Responsive adjustments down to 360px */
+    @media (max-width: 600px) {
+      .wrap {
+        padding: var(--space-3) var(--space-1) var(--space-4);
+      }
+
+      .card {
+        padding: var(--space-2);
+      }
+
+      .hero-actions {
+        width: 100%;
+      }
+
+      .hero-actions form,
+      .btn-primary {
+        width: 100%;
+      }
+
+      .metrics {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .confidence-box {
+        flex: 1 1 auto;
+      }
+    }
+
+    /* Respect reduced motion preferences */
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      #cursor-glow {
+        display: none;
+      }
+
+      .activity-bar::after,
+      .badge.running .badge-dot,
+      .badge.processing .badge-dot,
+      .card-enter {
+        animation: none !important;
+      }
+
+      .card,
+      .card::before,
+      .card.is-tilting,
+      .ring-progress,
+      .confidence-fill,
+      .btn-primary,
+      .filters a {
+        transition: none !important;
+        transform: none !important;
+      }
     }
   </style>
 </head>
 
 <body>
+  <canvas id="bg-network" aria-hidden="true"></canvas>
+  <div id="cursor-glow" aria-hidden="true"></div>
+  <div id="activity-bar" class="activity-bar{% if busy %} is-busy{% endif %}" aria-hidden="true"></div>
+
   <div class="wrap">
-    <header>
-      <div>
+    <header class="hero">
+      <div class="brand">
+        <span class="eyebrow">
+          <span class="eyebrow-dot" aria-hidden="true"></span>
+          Autonomous Pipeline
+        </span>
         <h1>Company-Intelligence Agent</h1>
         <p class="sub">Automated public-signal research with grounded LLM fit verdicts.</p>
       </div>
-      <form method="post" action="/ui/runs">
-        <button type="submit">Run now</button>
-      </form>
+      <div class="hero-actions">
+        <form method="post" action="/ui/runs">
+          <button type="submit" class="btn-primary">Run now</button>
+        </form>
+      </div>
     </header>
 
     {% if notice %}
-    <div class="notice {{ notice.kind }}">{{ notice.text }}</div>
+    <div class="notice {{ notice.kind }}" role="status">{{ notice.text }}</div>
     {% endif %}
 
-    <section class="card">
-      <strong>Last Run</strong>
-      {% if not db_configured %}
-      <p class="muted">Database is not configured yet.</p>
-      {% elif last_run %}
-      <div class="meta" style="margin-top:0.4rem;">
-        <span class="badge {{ last_run.status }}">{{ last_run.status }}</span>
-        <span>Run #{{ last_run.id }}</span>
-        <span class="muted">Trigger: {{ last_run.trigger }}</span>
-        <span class="muted">Started: {{ last_run.started_at }}</span>
-        {% if last_run.finished_at %}
-        <span class="muted">Finished: {{ last_run.finished_at }}</span>
+    <main id="dashboard-live"
+      data-busy="{{ 'true' if busy else 'false' }}"
+      data-poll-url="/{% if status_filter %}?status={{ status_filter }}{% endif %}">
+
+      <section id="live-run" class="card run-panel"
+        data-run-sig="{{ 'none' if not db_configured else (last_run.status ~ '|' ~ last_run.id ~ '|' ~ (last_run.finished_at or '') ~ '|' ~ (last_run.error or '') ~ '|' ~ (last_run.counts.get('done', 0) if last_run.counts else 0) ~ '|' ~ (last_run.counts.get('needs_website', 0) if last_run.counts else 0) ~ '|' ~ (last_run.counts.get('failed', 0) if last_run.counts else 0) ~ '|' ~ (last_run.counts.get('unchanged', 0) if last_run.counts else 0) ~ '|' ~ (last_run.counts.get('verdicts_synced', 0) if last_run.counts else 0)) if last_run else 'empty' }}">
+        <div class="run-header">
+          <span class="section-label">Last Run</span>
+          {% if db_configured and last_run %}
+          <span class="badge {{ last_run.status }}">
+            <span class="badge-dot" aria-hidden="true"></span>
+            {{ last_run.status }}
+          </span>
+          {% endif %}
+        </div>
+
+        {% if not db_configured %}
+        <p class="muted" style="margin:0;">Database is not configured yet.</p>
+        {% elif last_run %}
+        <div class="run-meta">
+          <span class="run-id">Run #{{ last_run.id }}</span>
+          <span class="muted">Trigger: {{ last_run.trigger }}</span>
+          <span class="muted">Started: {{ last_run.started_at }}</span>
+          {% if last_run.finished_at %}
+          <span class="muted">Finished: {{ last_run.finished_at }}</span>
+          {% endif %}
+        </div>
+        {% if last_run.counts %}
+        <div class="stats-grid">
+          <div class="stat">
+            <span class="stat-label">Done</span>
+            <span class="stat-value">{{ last_run.counts.get("done", 0) }}</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Needs website</span>
+            <span class="stat-value">{{ last_run.counts.get("needs_website", 0) }}</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Failed</span>
+            <span class="stat-value">{{ last_run.counts.get("failed", 0) }}</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Unchanged</span>
+            <span class="stat-value">{{ last_run.counts.get("unchanged", 0) }}</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Synced</span>
+            <span class="stat-value">{{ last_run.counts.get("verdicts_synced", 0) }}</span>
+          </div>
+        </div>
         {% endif %}
-      </div>
-      {% if last_run.counts %}
-      <p class="muted" style="margin:0.4rem 0 0;">
-        Done: {{ last_run.counts.get("done", 0) }} |
-        Needs website: {{ last_run.counts.get("needs_website", 0) }} |
-        Failed: {{ last_run.counts.get("failed", 0) }} |
-        Unchanged: {{ last_run.counts.get("unchanged", 0) }} |
-        Synced: {{ last_run.counts.get("verdicts_synced", 0) }}
-      </p>
-      {% endif %}
-      {% if last_run.error %}
-      <p class="muted" style="color:#fca5a5;">Error: {{ last_run.error }}</p>
-      {% endif %}
-      {% else %}
-      <p class="muted">No runs recorded yet.</p>
-      {% endif %}
-    </section>
-
-    <nav class="filters" aria-label="Filter companies by status">
-      <a href="/" class="{% if not status_filter %}active{% endif %}">All</a>
-      {% for st in statuses %}
-      <a href="/?status={{ st }}" class="{% if status_filter == st %}active{% endif %}">{{ st }}</a>
-      {% endfor %}
-    </nav>
-
-    {% if not companies %}
-    <div class="card">
-      <p class="muted" style="margin:0;">No companies found.</p>
-    </div>
-    {% endif %}
-
-    {% for company in companies %}
-    <article class="card">
-      <div class="meta">
-        <strong>{{ company.name }}</strong>
-        <span class="badge {{ company.status }}">{{ company.status }}</span>
-        {% if company.verdict %}
-        <span class="badge {{ company.verdict.fit }}">{{ company.verdict.fit }}</span>
-        <span>Score: {{ company.verdict.score }}/100</span>
-        <span class="muted">Confidence: {{ "%.2f"|format(company.verdict.confidence) }}</span>
-        <span class="muted">Model: {{ company.verdict.model }}</span>
+        {% if last_run.error %}
+        <p class="error-text">Error: {{ last_run.error }}</p>
         {% endif %}
+        {% else %}
+        <p class="muted" style="margin:0;">No runs recorded yet.</p>
+        {% endif %}
+      </section>
+
+      <div class="filters-bar">
+        <nav class="filters" aria-label="Filter companies by status">
+          <a href="/" class="{% if not status_filter %}active{% endif %}">All</a>
+          {% for st in statuses %}
+          <a href="/?status={{ st }}" class="{% if status_filter == st %}active{% endif %}">{{ st }}</a>
+          {% endfor %}
+        </nav>
+        <span id="live-indicator" class="live-indicator">
+          {{ 'Live · checking every 5s' if busy else 'Live · checking every 30s' }}
+        </span>
       </div>
-      {% if company.website %}
-      <p class="muted" style="margin:0.3rem 0;">{{ company.website }}</p>
-      {% endif %}
-      {% if company.verdict %}
-      <p style="margin:0.5rem 0;">{{ company.verdict.reasoning }}</p>
-      {% if company.verdict.follow_up_question %}
-      <p class="muted" style="margin:0.4rem 0;">
-        <strong>Follow-up:</strong> {{ company.verdict.follow_up_question }}
-      </p>
-      {% endif %}
-      {% if company.verdict.evidence %}
-      <ul class="evidence">
-        {% for ev in company.verdict.evidence %}
-        <li>
-          <span>[signal:{{ ev.get("signal_id") }}] {{ ev.get("claim", "") }}</span>
-          <blockquote>{{ ev.get("quote", "") }}</blockquote>
-        </li>
+
+      <section id="live-companies" class="companies-list" aria-label="Companies">
+        {% if not companies %}
+        <div class="card empty-state" data-card-key="__empty__" data-card-sig="empty">
+          <p style="margin:0;">No companies found.</p>
+        </div>
+        {% endif %}
+
+        {% for company in companies %}
+        {% set v = company.verdict %}
+        <article class="card company-card card-enter"
+          style="--stagger: {{ [loop.index0 * 55, 440] | min }}ms;"
+          data-card-key="company-{{ company.id }}"
+          data-card-sig="{{ company.status }}|{{ company.updated_at or '' }}|{{ company.attempts }}|{{ company.last_error or '' }}|{{ v.fit if v else '' }}|{{ v.score if v else '' }}|{{ '%.4f'|format(v.confidence) if v else '' }}|{{ v.model if v else '' }}|{{ v.prompt_version if v else '' }}|{{ v.reasoning if v else '' }}|{{ v.evidence | length if v else 0 }}">
+          <div class="company-top">
+            <div class="company-identity">
+              <div class="company-title-row">
+                <h2 class="company-name">{{ company.name }}</h2>
+                <span class="badge {{ company.status }}">
+                  <span class="badge-dot" aria-hidden="true"></span>
+                  {{ company.status }}
+                </span>
+                {% if v %}
+                <span class="badge {{ v.fit }}">
+                  <span class="badge-dot" aria-hidden="true"></span>
+                  {{ v.fit }}
+                </span>
+                {% endif %}
+              </div>
+              {% if company.website %}
+              <p class="company-site">{{ company.website }}</p>
+              {% endif %}
+            </div>
+
+            {% if v %}
+            {% set clamped_score = [0, [v.score, 100] | min] | max %}
+            {% set dash_total = 150.796 %}
+            {% set dash_offset = dash_total - (dash_total * clamped_score / 100) %}
+            <div class="metrics">
+              <div class="score-ring {{ v.fit }}" data-score="{{ clamped_score }}" role="img"
+                aria-label="Score {{ clamped_score }} out of 100">
+                <svg viewBox="0 0 64 64" aria-hidden="true">
+                  <circle class="ring-track" cx="32" cy="32" r="24"></circle>
+                  <circle class="ring-progress" cx="32" cy="32" r="24"
+                    stroke-dasharray="{{ '%.3f'|format(dash_total) }}"
+                    stroke-dashoffset="{{ '%.3f'|format(dash_offset) }}"></circle>
+                </svg>
+                <div class="ring-label" aria-hidden="true">
+                  <span class="ring-value">{{ clamped_score }}</span>
+                  <span class="ring-max">/100</span>
+                </div>
+              </div>
+
+              <div class="confidence-box">
+                <div class="confidence-head">
+                  <span class="muted">Confidence</span>
+                  <span class="confidence-val">{{ "%.2f"|format(v.confidence) }}</span>
+                </div>
+                <div class="confidence-track" role="progressbar" aria-label="Confidence"
+                  aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ (v.confidence * 100) | round | int }}">
+                  <div class="confidence-fill"
+                    data-confidence="{{ '%.4f'|format(v.confidence) }}"
+                    style="--conf: {{ '%.4f'|format(v.confidence) }};"></div>
+                </div>
+                <span class="model-tag">Model: {{ v.model }}</span>
+              </div>
+            </div>
+            {% endif %}
+          </div>
+
+          {% if v %}
+          <p class="reasoning">{{ v.reasoning }}</p>
+
+          {% if v.follow_up_question %}
+          <p class="follow-up">
+            <strong>Follow-up:</strong> {{ v.follow_up_question }}
+          </p>
+          {% endif %}
+
+          {% if v.evidence %}
+          <div class="evidence-block">
+            <span class="section-label">Evidence</span>
+            <ul class="evidence">
+              {% for ev in v.evidence %}
+              <li>
+                <span class="evidence-claim">
+                  <span class="evidence-sig">signal:{{ ev.get("signal_id") }}</span>{{ ev.get("claim", "") }}
+                </span>
+                <blockquote>{{ ev.get("quote", "") }}</blockquote>
+              </li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+          {% endif %}
+
+          {% if company.last_error %}
+          <p class="error-text">Last error: {{ company.last_error }}</p>
+          {% endif %}
+        </article>
         {% endfor %}
-      </ul>
-      {% endif %}
-      {% endif %}
-      {% if company.last_error %}
-      <p class="muted" style="color:#fca5a5; margin:0.4rem 0 0;">
-        Last error: {{ company.last_error }}
-      </p>
-      {% endif %}
-    </article>
-    {% endfor %}
+      </section>
+    </main>
   </div>
+
+  <script src="/static/dashboard.js" defer></script>
 </body>
 
 </html>
