@@ -1,4 +1,4 @@
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -17,11 +17,10 @@ RUN useradd --create-home --uid 1000 appuser \
 # Install Python dependencies and Chromium headless shell in a cacheable layer.
 # Using --only-shell avoids bundling full Chromium, Firefox, and WebKit on Render's free tier.
 COPY pyproject.toml ./
-RUN mkdir -p app && touch app/__init__.py \
-    && pip install --no-cache-dir . \
-    && python -m playwright install --with-deps chromium --only-shell \
-    && chmod -R a+rX /ms-playwright \
-    && rm -rf app
+RUN mkdir -p app && touch app/__init__.py
+RUN pip install --no-cache-dir .
+RUN python -m playwright install --with-deps --only-shell chromium
+RUN chmod -R a+rX /ms-playwright && rm -rf app
 
 # Copy application code and install the package metadata without re-downloading deps
 COPY alembic.ini ./
