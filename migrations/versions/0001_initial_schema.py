@@ -68,7 +68,7 @@ def upgrade() -> None:
     op.create_index(
         "uq_runs_single_active",
         "runs",
-        [sa.text("1")],
+        ["status"],
         unique=True,
         postgresql_where=sa.text("status = 'running'"),
         sqlite_where=sa.text("status = 'running'"),
