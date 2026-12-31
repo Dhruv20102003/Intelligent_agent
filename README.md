@@ -1,5 +1,8 @@
 # Company-Intelligence Agent
 
+Add a company to a Google Sheet, and the app collects public signals, saves them in PostgreSQL, asks an LLM whether it is a good client for an AI workflow-automation service, and writes the verdict back to the Sheet.
+
+> **Demo video script:** [docs/demo_script.md](docs/demo_script.md)
 
 ---
 
@@ -83,6 +86,7 @@ app/
   security/          url_guard.py (SSRF guard + Playwright route interception)
   llm/               base.py, gemini.py, groq.py, judge.py, prompts/judge_v2.txt
   pipeline/          runner.py (leases, retries, idempotency, lazy Chromium)
+  static/            dashboard.js (vanilla JS live updates via DOMParser, animations)
   templates/         dashboard.html (autoescaped Jinja2, zero JS framework)
 config/fit.yaml      Editable fit definition & weights
 migrations/          Alembic config & reversible initial schema (0001_initial_schema)
@@ -99,7 +103,7 @@ render.yaml          Render free Docker web service Blueprint
 
 | Method & Path | Auth | Purpose |
 | :--- | :--- | :--- |
-| `GET /` | Public | HTML dashboard (companies, verdicts, evidence, last run, "Run now" button) |
+| `GET /` | Public | HTML dashboard updating live via `app/static/dashboard.js` (companies, verdicts, evidence, last run, "Run now" button) |
 | `POST /ui/runs` | Public (1 / 2 min global limit) | Triggers a run from the dashboard without exposing the API token |
 | `GET /healthz` | Public | Liveness probe — **never** touches the database or external services |
 | `POST /api/runs` | `Bearer` token | Reserves a DB run lock and starts a run asynchronously (`202` + `run_id`, or `409` if active) |
@@ -214,7 +218,7 @@ The script reports `python_rss_mb`, `children_rss_mb`, `total_rss_mb`, and `elap
 
 - **No Redis, Celery, Kubernetes, LangChain, or SPA framework**: Postgres handles durable queues, leases, and single-run locking (`uq_runs_single_active`); FastAPI + Jinja2 serves the dashboard cleanly with zero build step. Fewer moving parts = easier to reason about and free to host.
 - **Sync SQLAlchemy 2 + Psycopg 3 (instead of async SQLAlchemy + `asyncpg`)**: One driver handles both Alembic migrations and runtime queries, directly supports Neon's `sslmode=require`, sets `prepare_threshold=None` on `-pooler` endpoints, and avoids `greenlet`/`MissingGreenlet` complexity at low QPS.
-- **Official `mcr.microsoft.com/playwright/python:v1.66.1-noble` base image**: Installing Chromium on a slim Python base image failed during the build (exit code 127). The official image already includes Chromium and its system libraries; the trade-off is a larger image and slower deploys.
+- **Official `mcr.microsoft.com/playwright/python:v1.66.1-noble` base image**: Installing Chromium on the slim image failed during the build (exit code 127). The official image already includes Chromium and its system libraries; the trade-off is a much larger image.
 - **Lazy single Chromium browser**: Only launched when a claimed company actually needs scraping; idle 60-second polls use 0 MB of browser RAM.
 - **Plain `httpx` REST for Gemini & Groq**: Avoids heavy SDK dependency trees, exposes `Retry-After` headers directly on HTTP `429`, and keeps testing trivial with `httpx.MockTransport`.
 - **`value_input_option=RAW` + individual A1 cells**: Prevents formula injection (`=IMPORTDATA(...)`) and guarantees user columns inserted between output columns are never overwritten.

@@ -46,6 +46,21 @@ def test_detect_blocked_page_identifies_http_and_captcha_markers() -> None:
     assert detect_blocked_page(200, "Welcome to Acme Logistics!") is None
 
 
+def test_detect_blocked_page_ignores_markers_on_long_normal_pages() -> None:
+    normal_page = (
+        "Welcome to Acme Logistics. Our customer portal explains what to do if you see "
+        "'access denied' on an expired link, and our contact form embeds g-recaptcha. "
+        + ("We move freight efficiently across North America with automated tracking. " * 12)
+    )
+    assert len(normal_page) > 600
+    assert detect_blocked_page(200, normal_page) is None
+    # HTTP block status codes always reject regardless of page length.
+    assert detect_blocked_page(403, normal_page) == "blocked: http_403"
+    assert detect_blocked_page(429, normal_page) == "blocked: http_429"
+    # Very short challenge/interstitial pages still trigger marker detection.
+    assert detect_blocked_page(200, "Access Denied") == "blocked: challenge_marker (access denied)"
+
+
 def test_safe_http_get_blocks_redirect_to_metadata_ip() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         if str(request.url) == "https://start.example/":

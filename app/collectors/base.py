@@ -19,6 +19,7 @@ MAX_REDIRECTS = 5
 _WHITESPACE_RE = re.compile(r"\s+")
 _SKIP_TAGS: frozenset[str] = frozenset({"script", "style", "noscript", "svg", "template", "head"})
 
+_MAX_CHALLENGE_PAGE_CHARS = 600
 _BLOCKED_TEXT_MARKERS: tuple[str, ...] = (
     "verify you are human",
     "checking your browser",
@@ -143,7 +144,13 @@ def detect_blocked_page(status_code: int | None, text: str) -> str | None:
     if status_code in (401, 403, 429, 451):
         return f"blocked: http_{status_code}"
 
-    sample = text[:8000].lower()
+    # Apply text markers only to very short pages so normal content mentioning
+    # phrases like "access denied" or embedding a CAPTCHA widget is not rejected.
+    stripped = text.strip()
+    if len(stripped) > _MAX_CHALLENGE_PAGE_CHARS:
+        return None
+
+    sample = stripped.lower()
     for marker in _BLOCKED_TEXT_MARKERS:
         if marker in sample:
             return f"blocked: challenge_marker ({marker})"
