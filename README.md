@@ -1,8 +1,5 @@
 # Company-Intelligence Agent
 
-Add a company name (and optional website) to a Google Sheet. This service collects public signals, persists them in PostgreSQL, evaluates fit with an LLM using **code-enforced evidence checks**, and writes the grounded verdict back to the Sheet automatically — running entirely on free tiers.
-
-> **Demo video script:** [docs/demo_script.md](docs/demo_script.md)
 
 ---
 
