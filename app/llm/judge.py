@@ -20,7 +20,7 @@ from app.llm.base import (
     SignalInput,
 )
 
-DEFAULT_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "judge_v2.txt"
+DEFAULT_PROMPT_PATH = Path(__file__).resolve().parent / "prompts" / "judge_v3.txt"
 DEFAULT_FIT_CONFIG_PATH = Path("config/fit.yaml")
 
 MANUAL_WORK_CRITERION = "repeatable manual work visible"

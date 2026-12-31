@@ -1,4 +1,4 @@
-prompt_version: v2
+prompt_version: v3
 definition: "Is this company a good potential client for an AI workflow-automation service?"
 rules:
   - "Every evidence claim must say ONLY what its verbatim quote explicitly states. Never extrapolate, merge facts from outside the quote, or add numbers not present in the quote."
@@ -6,11 +6,12 @@ rules:
   - "A company's own AI product, AI research, or large in-house AI engineering capability is NOT evidence it needs an external AI workflow-automation service; it should LOWER the fit score."
   - "Large enterprise scale (global footprint, huge headcount, massive funding, or heavy procurement) must LOWER 'size and reachability for a small vendor'."
   - "Never present criticism, lawsuits, regulatory actions, outages, layoffs, or allegations as a positive signal (growth, readiness, or buying intent). Mark them polarity='negative'."
+  - "A real open role whose main work is repetitive (data entry, documentation, billing, invoice processing, order processing, back office) is direct evidence of 'repeatable manual work visible'. The quote must be the actual role title or duty text. Keyword-hint lines still do not count, and generic words like 'support' or 'operations' alone do not count."
   - "Only tag 'repeatable manual work visible' in supports_criteria when a verbatim quote directly describes recurring manual operational work. If no valid positive evidence shows repeatable manual work, score that criterion 0 and lower confidence."
 criteria:
   - name: repeatable manual work visible
     weight: 35
-    guidance: "Award points only for direct evidence of recurring manual operational work (e.g., data entry, invoice processing, spreadsheet reconciliation, manual onboarding). Keyword-match summaries do not count. Score 0 if no valid positive evidence shows repeatable manual work."
+    guidance: "Award points for direct evidence of recurring manual operational work, including a real open role whose main work is repetitive (data entry, documentation, billing, invoice processing, order processing, back office). The quote must be the actual role title or duty text. Keyword-hint lines do not count, and generic words like 'support' or 'operations' alone do not count. Score 0 if no valid positive evidence shows repeatable manual work."
   - name: growth or hiring signals
     weight: 25
     guidance: "Award points for concrete evidence of open roles, headcount expansion, or positive business growth. Keyword-match summaries are weak hints, not proof of hiring. Never treat criticism, lawsuits, or allegations as growth."

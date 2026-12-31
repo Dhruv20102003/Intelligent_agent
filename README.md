@@ -49,7 +49,7 @@ flowchart LR
 
 ## Fit Definition & Grounding Rules
 
-Configured in [`config/fit.yaml`](config/fit.yaml) (`prompt_version: v2`):
+Configured in [`config/fit.yaml`](config/fit.yaml) (`prompt_version: v3`):
 
 > *"Is this company a good potential client for an AI workflow-automation service?"*
 
@@ -84,7 +84,7 @@ app/
   sheets/            client.py (header-safe batch read/RAW write)
   collectors/        base.py, website.py, careers.py, news.py, hackernews.py, wikidata.py
   security/          url_guard.py (SSRF guard + Playwright route interception)
-  llm/               base.py, gemini.py, groq.py, judge.py, prompts/judge_v2.txt
+  llm/               base.py, gemini.py, groq.py, judge.py, prompts/judge_v3.txt
   pipeline/          runner.py (leases, retries, idempotency, lazy Chromium)
   static/            dashboard.js (vanilla JS live updates via DOMParser, animations)
   templates/         dashboard.html (autoescaped Jinja2, zero JS framework)

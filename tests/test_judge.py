@@ -85,9 +85,10 @@ def _sample_signals() -> list[SignalInput]:
 
 def test_load_fit_config_weights_sum_to_100() -> None:
     cfg = load_fit_config(Path(__file__).resolve().parent.parent / "config" / "fit.yaml")
-    assert cfg.prompt_version == "v2"
+    assert cfg.prompt_version == "v3"
     assert sum(c.weight for c in cfg.criteria) == 100
-    assert len(cfg.rules) >= 6
+    assert [c.weight for c in cfg.criteria] == [35, 25, 20, 20]
+    assert len(cfg.rules) >= 7
     assert all(c.guidance for c in cfg.criteria)
 
 
@@ -393,7 +394,7 @@ def test_judge_drops_unsupported_numbers_and_weak_keyword_summaries() -> None:
     assert len(verdict.evidence) == 1
     assert verdict.dropped_evidence_count == 3
     assert verdict.evidence[0].claim == "Hiring Coordinators for manual invoice reconciliation"
-    assert verdict.prompt_version == "v2"
+    assert verdict.prompt_version == "v3"
 
 
 def test_judge_zeros_manual_work_and_lowers_confidence_without_positive_evidence() -> None:
@@ -496,3 +497,93 @@ def test_v2_prompt_and_user_prompt_include_all_scoring_guidance() -> None:
     assert "repeatable manual work visible" in lower_sys
     assert "scoring rules:" in user_prompt.lower()
     assert "lower" in user_prompt.lower()
+
+
+def test_v3_prompt_and_fit_config_allow_repetitive_open_role_evidence() -> None:
+    cfg = load_fit_config(Path(__file__).resolve().parent.parent / "config" / "fit.yaml")
+    prompt_text = (
+        Path(__file__).resolve().parent.parent / "app" / "llm" / "prompts" / "judge_v3.txt"
+    ).read_text(encoding="utf-8")
+    user_prompt = build_user_prompt(
+        company_name="Sample Co",
+        fit_config=cfg,
+        signals=_sample_signals()[:1],
+    )
+
+    lower_sys = prompt_text.lower()
+    lower_user = user_prompt.lower()
+    for phrase in (
+        "data entry",
+        "documentation",
+        "billing",
+        "invoice processing",
+        "order processing",
+        "back office",
+        "role title or duty text",
+        "keyword-hint lines",
+        "support",
+        "operations",
+    ):
+        assert phrase in lower_sys
+        assert phrase in lower_user
+
+    # Verify a real repetitive open-role duty quote counts as positive manual-work evidence
+    # while a keyword-hint summary quote is still dropped, without changing confidence caps.
+    signals = [
+        SignalInput(
+            id=1,
+            source="careers",
+            url="https://example.org/careers",
+            content=(
+                "[Weak keyword hint — not proof of hiring or manual work] "
+                "Keywords found: billing, operations\n"
+                "Open role: Billing & Order Processing Specialist — daily data entry and "
+                "customer documentation."
+            ),
+            ok=True,
+        ),
+    ]
+    payload = {
+        "fit": "fit",
+        "score": 55,
+        "confidence": 0.9,
+        "criteria": [
+            {"name": "repeatable manual work visible", "points": 25, "reason": "open role"},
+            {"name": "growth or hiring signals", "points": 15, "reason": "hiring"},
+        ],
+        "evidence": [
+            {
+                "claim": "Keywords found: billing, operations",
+                "signal_id": 1,
+                "quote": "Keywords found: billing, operations",
+                "polarity": "positive",
+                "supports_criteria": ["repeatable manual work visible"],
+            },
+            {
+                "claim": "Billing & Order Processing Specialist open role",
+                "signal_id": 1,
+                "quote": "Open role: Billing & Order Processing Specialist — daily data entry",
+                "polarity": "positive",
+                "supports_criteria": ["repeatable manual work visible", "growth or hiring signals"],
+            },
+        ],
+        "reasoning": "Real repetitive billing/order processing role listed.",
+        "follow_up_question": "How are billing entries validated today?",
+    }
+    primary = FakeLLMProvider("fake", "fake-3", [json.dumps(payload)])
+    verdict = asyncio.run(
+        judge_company(
+            company_name="Example Co",
+            signals=signals,
+            fit_config=cfg,
+            primary=primary,
+        )
+    )
+
+    by_name = {c.name: c for c in verdict.criteria}
+    assert verdict.prompt_version == "v3"
+    assert verdict.dropped_evidence_count == 1
+    assert len(verdict.evidence) == 1
+    assert by_name["repeatable manual work visible"].points == 25
+    assert verdict.score == 40
+    assert verdict.confidence == 0.4
