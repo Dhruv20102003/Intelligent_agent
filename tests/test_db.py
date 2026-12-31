@@ -70,6 +70,27 @@ def test_normalize_company_key() -> None:
     assert normalize_company_key("Acme Ops, Inc.", "   ") == "name:acme-ops-inc"
 
 
+def test_normalize_company_key_includes_path_for_shared_hosts() -> None:
+    assert (
+        normalize_company_key("Acme", "https://www.linkedin.com/company/acme/?trk=1")
+        == "linkedin.com/company/acme"
+    )
+    assert (
+        normalize_company_key("Beta", "https://linkedin.com/company/beta")
+        == "linkedin.com/company/beta"
+    )
+    assert (
+        normalize_company_key("Acme", "https://github.com/AcmeOrg/Tool/")
+        == "github.com/acmeorg/tool"
+    )
+    assert normalize_company_key("Acme", "https://twitter.com/acmehq") == "twitter.com/acmehq"
+    assert normalize_company_key("Acme", "https://x.com/acmehq") == "x.com/acmehq"
+    assert normalize_company_key("Acme", "https://facebook.com/acme") == "facebook.com/acme"
+    assert normalize_company_key("Acme", "https://instagram.com/acme/") == "instagram.com/acme"
+    # Regular domains remain unchanged (host only, ignoring path).
+    assert normalize_company_key("Acme", "https://www.acme.com/pricing") == "acme.com"
+
+
 def test_upsert_company_is_idempotent_and_resets_on_change(
     session_factory: sessionmaker[Session],
 ) -> None:

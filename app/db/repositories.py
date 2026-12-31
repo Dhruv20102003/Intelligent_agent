@@ -22,6 +22,16 @@ _MAX_KEY_LEN = 255
 _MAX_NAME_LEN = 300
 _MAX_URL_LEN = 2048
 _STALE_RUN_AFTER = timedelta(minutes=15)
+_SHARED_HOSTS: frozenset[str] = frozenset(
+    {
+        "linkedin.com",
+        "facebook.com",
+        "instagram.com",
+        "x.com",
+        "twitter.com",
+        "github.com",
+    }
+)
 
 
 class ActiveRunExistsError(RuntimeError):
@@ -52,6 +62,12 @@ def normalize_company_key(name: str, website: str | None) -> str:
             if host.startswith("www."):
                 host = host.removeprefix("www.")
             if host:
+                if host in _SHARED_HOSTS or any(
+                    host.endswith(f".{shared}") for shared in _SHARED_HOSTS
+                ):
+                    path = re.sub(r"/+", "/", parsed.path.strip().lower()).rstrip("/")
+                    if path:
+                        return f"{host}{path}"[:_MAX_KEY_LEN]
                 return host[:_MAX_KEY_LEN]
 
     slug = _SLUG_RE.sub("-", name.strip().lower()).strip("-")

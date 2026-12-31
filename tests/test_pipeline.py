@@ -1,4 +1,4 @@
-"""Offline end-to-end tests for the Phase 6 pipeline runner."""
+"""Offline end-to-end tests for the pipeline runner."""
 
 import asyncio
 import json
@@ -461,5 +461,66 @@ def test_pipeline_blocks_concurrent_run_via_db_lock(
                     http_client=http,
                     use_playwright=False,
                 )
+
+    asyncio.run(_run())
+
+
+def test_pipeline_duplicate_key_rows_with_different_names_do_not_rerun_llm(
+    session_factory: sessionmaker[Session],
+) -> None:
+    ws = FakeWorksheet(
+        [
+            ["company_name", "website", *OUTPUT_COLUMNS],
+            ["Acme Corp", "https://acme.example"],
+            ["Acme Inc", "https://www.acme.example/about"],
+        ]
+    )
+    sheet_client = SheetClient(ws)
+    fit_cfg = load_fit_config(Path(__file__).resolve().parent.parent / "config" / "fit.yaml")
+    llm = CountingFakeLLM([_valid_llm_json(1)])
+
+    async def fake_collect(
+        _name: str, _site: str | None, _http: httpx.AsyncClient, _browser: Any
+    ) -> list[CollectedSignal]:
+        return [
+            CollectedSignal(
+                source="website",
+                url="https://acme.example",
+                content="We handle manual invoice entry for brokers.",
+                ok=True,
+            )
+        ]
+
+    async def _run() -> None:
+        async with httpx.AsyncClient() as http:
+            r1 = await run_pipeline(
+                trigger="poll",
+                session_factory=session_factory,
+                sheet_client=sheet_client,
+                fit_config=fit_cfg,
+                primary_llm=llm,
+                http_client=http,
+                collect_signals_fn=fake_collect,
+                use_playwright=False,
+            )
+            assert r1.counts["done"] == 1
+            assert r1.counts["duplicate_sheet_rows"] == 1
+            assert llm.calls == 1
+
+            # Second poll must NOT reset the row or call the LLM again.
+            r2 = await run_pipeline(
+                trigger="poll",
+                session_factory=session_factory,
+                sheet_client=sheet_client,
+                fit_config=fit_cfg,
+                primary_llm=llm,
+                http_client=http,
+                collect_signals_fn=fake_collect,
+                use_playwright=False,
+            )
+            assert r2.counts["unchanged"] == 1
+            assert r2.counts["duplicate_sheet_rows"] == 1
+            assert r2.counts["claimed"] == 0
+            assert llm.calls == 1
 
     asyncio.run(_run())

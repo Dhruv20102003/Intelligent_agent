@@ -1,6 +1,6 @@
 # Company-Intelligence Agent
 
-Add a company name (and optional website) to a Google Sheet. This service collects public signals, persists them in PostgreSQL, evaluates fit with an LLM using **code-enforced evidence checks**, and writes the grounded verdict back to the Sheet automatically — running entirely on free tiers.
+An automated B2B research service built to run entirely on free tiers. Add a company name (and optional website) to a Google Sheet, and the app collects public signals, evaluates fit with an LLM using **code-enforced evidence checks**, persists everything in PostgreSQL, writes the verdict back to the Sheet, and displays live updates on a lightweight dashboard.
 
 > **Demo video script:** [docs/demo_script.md](docs/demo_script.md)
 
@@ -86,6 +86,7 @@ app/
   security/          url_guard.py (SSRF guard + Playwright route interception)
   llm/               base.py, gemini.py, groq.py, judge.py, prompts/judge_v2.txt
   pipeline/          runner.py (leases, retries, idempotency, lazy Chromium)
+  static/            dashboard.js (vanilla JS live updates via DOMParser, animations)
   templates/         dashboard.html (autoescaped Jinja2, zero JS framework)
 config/fit.yaml      Editable fit definition & weights
 migrations/          Alembic config & reversible initial schema (0001_initial_schema)
@@ -102,7 +103,7 @@ render.yaml          Render free Docker web service Blueprint
 
 | Method & Path | Auth | Purpose |
 | :--- | :--- | :--- |
-| `GET /` | Public | HTML dashboard (companies, verdicts, evidence, last run, "Run now" button) |
+| `GET /` | Public | HTML dashboard updating live via `app/static/dashboard.js` (companies, verdicts, evidence, last run, "Run now" button) |
 | `POST /ui/runs` | Public (1 / 2 min global limit) | Triggers a run from the dashboard without exposing the API token |
 | `GET /healthz` | Public | Liveness probe — **never** touches the database or external services |
 | `POST /api/runs` | `Bearer` token | Reserves a DB run lock and starts a run asynchronously (`202` + `run_id`, or `409` if active) |

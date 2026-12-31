@@ -315,9 +315,24 @@ async def run_pipeline(
 
     try:
         # 1. Sync Sheet rows into Postgres (upsert on company_key; unchanged rows skipped).
+        # Keep only the first row per company_key so two rows sharing a key with different
+        # names cannot ping-pong input_hash and re-trigger the LLM on every poll.
         sheet_rows = sheet_client.read_input_rows()
+        seen_keys: set[str] = set()
+        unique_rows = []
+        duplicate_rows = 0
+        for row in sheet_rows:
+            if row.company_key in seen_keys:
+                duplicate_rows += 1
+                continue
+            seen_keys.add(row.company_key)
+            unique_rows.append(row)
+        if duplicate_rows:
+            counts["duplicate_sheet_rows"] = duplicate_rows
+            logger.warning("duplicate_sheet_rows_skipped", count=duplicate_rows)
+
         with session_scope(session_factory) as session:
-            for row in sheet_rows:
+            for row in unique_rows:
                 _company, action = upsert_company(
                     session,
                     name=row.company_name,
