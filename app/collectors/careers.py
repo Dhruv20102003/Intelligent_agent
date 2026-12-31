@@ -65,7 +65,10 @@ def _summarize_ops_hits(text: str) -> str:
     matched = [kw for kw in _OPS_KEYWORDS if kw in lower]
     if not matched:
         return ""
-    return f"Operations/manual-work keywords found: {', '.join(matched)}\n"
+    return (
+        "[Weak keyword hint — not proof of hiring or manual work] "
+        f"Keywords found: {', '.join(matched)}\n"
+    )
 
 
 async def collect_careers(

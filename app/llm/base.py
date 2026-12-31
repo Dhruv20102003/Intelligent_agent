@@ -6,6 +6,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, Field
 
 FitLabel = Literal["fit", "not_fit", "unclear"]
+EvidencePolarity = Literal["positive", "negative", "neutral"]
 
 
 class LLMError(RuntimeError):
@@ -70,6 +71,8 @@ class EvidenceItem(BaseModel):
     claim: str
     signal_id: int
     quote: str
+    polarity: EvidencePolarity = "neutral"
+    supports_criteria: list[str] = Field(default_factory=list)
 
 
 class RawJudgment(BaseModel):

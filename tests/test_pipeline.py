@@ -107,6 +107,8 @@ class CountingFakeLLM:
                         "claim": "Manual invoice work",
                         "signal_id": 1,
                         "quote": "manual invoice entry",
+                        "polarity": "positive",
+                        "supports_criteria": ["repeatable manual work visible"],
                     }
                 ],
                 "reasoning": "Good fit for automation.",
@@ -129,6 +131,8 @@ def _valid_llm_json(signal_id: int) -> str:
                     "claim": "Manual invoice work",
                     "signal_id": signal_id,
                     "quote": "manual invoice entry",
+                    "polarity": "positive",
+                    "supports_criteria": ["repeatable manual work visible"],
                 }
             ],
             "reasoning": "Clear manual workflow.",

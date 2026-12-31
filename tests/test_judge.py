@@ -85,8 +85,10 @@ def _sample_signals() -> list[SignalInput]:
 
 def test_load_fit_config_weights_sum_to_100() -> None:
     cfg = load_fit_config(Path(__file__).resolve().parent.parent / "config" / "fit.yaml")
-    assert cfg.prompt_version == "v1"
+    assert cfg.prompt_version == "v2"
     assert sum(c.weight for c in cfg.criteria) == 100
+    assert len(cfg.rules) >= 6
+    assert all(c.guidance for c in cfg.criteria)
 
 
 def test_confidence_cap_for_sources() -> None:
@@ -119,11 +121,15 @@ def test_judge_drops_fake_quotes_recomputes_score_and_caps_confidence() -> None:
                 "claim": "Manual invoice work",
                 "signal_id": 1,
                 "quote": "manual   invoice entry",  # whitespace differs; still matches
+                "polarity": "positive",
+                "supports_criteria": ["repeatable manual work visible"],
             },
             {
-                "claim": "Hiring ops team",
+                "claim": "Hiring 4 Operations Coordinators",
                 "signal_id": 2,
                 "quote": "Hiring 4 Operations Coordinators",
+                "polarity": "positive",
+                "supports_criteria": ["growth or hiring signals"],
             },
             {
                 "claim": "Hallucinated quote",
@@ -199,7 +205,15 @@ def test_judge_retries_once_with_validation_error_then_falls_back() -> None:
             "score": 50,
             "confidence": 0.8,
             "criteria": [{"name": "repeatable manual work visible", "points": 30, "reason": "ok"}],
-            "evidence": [{"claim": "Manual work", "signal_id": 1, "quote": "manual invoice entry"}],
+            "evidence": [
+                {
+                    "claim": "Manual work",
+                    "signal_id": 1,
+                    "quote": "manual invoice entry",
+                    "polarity": "positive",
+                    "supports_criteria": ["repeatable manual work visible"],
+                }
+            ],
             "reasoning": "Clear manual operations.",
             "follow_up_question": "How long does entry take?",
         }
@@ -306,3 +320,179 @@ def test_gemini_and_groq_rest_adapters_parse_json_and_429_retry_after() -> None:
             assert groq_resp.text == '{"ok": true}'
 
     asyncio.run(_run())
+
+
+def test_judge_drops_unsupported_numbers_and_weak_keyword_summaries() -> None:
+    cfg = load_fit_config(Path(__file__).resolve().parent.parent / "config" / "fit.yaml")
+    signals = [
+        SignalInput(
+            id=1,
+            source="careers",
+            url="https://example.org/careers",
+            content=(
+                "[Weak keyword hint — not proof of hiring or manual work] "
+                "Keywords found: operations, support\n"
+                "Operations/manual-work keywords found: operations, billing\n"
+                "We hire Coordinators for manual invoice reconciliation."
+            ),
+            ok=True,
+        ),
+    ]
+    payload = {
+        "fit": "fit",
+        "score": 60,
+        "confidence": 0.8,
+        "criteria": [
+            {"name": "repeatable manual work visible", "points": 30, "reason": "manual"},
+            {"name": "growth or hiring signals", "points": 20, "reason": "hiring"},
+        ],
+        "evidence": [
+            {
+                "claim": "Operations keywords appear",
+                "signal_id": 1,
+                "quote": "Keywords found: operations, support",
+                "polarity": "positive",
+                "supports_criteria": ["repeatable manual work visible", "growth or hiring signals"],
+            },
+            {
+                "claim": "Legacy keyword header",
+                "signal_id": 1,
+                "quote": "Operations/manual-work keywords found: operations, billing",
+                "polarity": "positive",
+                "supports_criteria": ["repeatable manual work visible"],
+            },
+            {
+                "claim": "Hiring 40 coordinators",
+                "signal_id": 1,
+                "quote": "We hire Coordinators for manual invoice reconciliation.",
+                "polarity": "positive",
+                "supports_criteria": ["growth or hiring signals"],
+            },
+            {
+                "claim": "Hiring Coordinators for manual invoice reconciliation",
+                "signal_id": 1,
+                "quote": "We hire Coordinators for manual invoice reconciliation.",
+                "polarity": "positive",
+                "supports_criteria": ["repeatable manual work visible"],
+            },
+        ],
+        "reasoning": "Only the real role description counts as evidence.",
+        "follow_up_question": "How many invoices are reconciled weekly?",
+    }
+    primary = FakeLLMProvider("fake", "fake-2", [json.dumps(payload)])
+
+    verdict = asyncio.run(
+        judge_company(
+            company_name="Example Org",
+            signals=signals,
+            fit_config=cfg,
+            primary=primary,
+        )
+    )
+
+    assert len(verdict.evidence) == 1
+    assert verdict.dropped_evidence_count == 3
+    assert verdict.evidence[0].claim == "Hiring Coordinators for manual invoice reconciliation"
+    assert verdict.prompt_version == "v2"
+
+
+def test_judge_zeros_manual_work_and_lowers_confidence_without_positive_evidence() -> None:
+    cfg = load_fit_config(Path(__file__).resolve().parent.parent / "config" / "fit.yaml")
+    signals = [
+        SignalInput(
+            id=1,
+            source="website",
+            url="https://example.org",
+            content="We build foundation AI models for global enterprises.",
+            ok=True,
+        ),
+        SignalInput(
+            id=2,
+            source="news",
+            url="https://news.example/story",
+            content="Regulators launched a probe after customer allegations.",
+            ok=True,
+        ),
+        SignalInput(
+            id=3,
+            source="hackernews",
+            url="https://hn.example/item",
+            content="Criticism over pricing and API reliability.",
+            ok=True,
+        ),
+    ]
+    payload = {
+        "fit": "not_fit",
+        "score": 85,
+        "confidence": 0.9,
+        "criteria": [
+            {"name": "repeatable manual work visible", "points": 30, "reason": "assumed"},
+            {"name": "growth or hiring signals", "points": 20, "reason": "lots of press"},
+            {"name": "technology readiness", "points": 10, "reason": "builds own AI"},
+            {
+                "name": "size and reachability for a small vendor",
+                "points": 5,
+                "reason": "global enterprise scale",
+            },
+        ],
+        "evidence": [
+            {
+                "claim": "Builds AI models for global enterprises",
+                "signal_id": 1,
+                "quote": "We build foundation AI models for global enterprises.",
+                "polarity": "neutral",
+                "supports_criteria": ["size and reachability for a small vendor"],
+            },
+            {
+                "claim": "Regulatory probe following allegations",
+                "signal_id": 2,
+                "quote": "Regulators launched a probe after customer allegations.",
+                "polarity": "negative",
+                "supports_criteria": ["growth or hiring signals"],
+            },
+        ],
+        "reasoning": "Large AI builder facing criticism; no manual work visible.",
+        "follow_up_question": "Do any back-office teams handle manual workflows?",
+    }
+    primary = FakeLLMProvider("fake", "fake-2", [json.dumps(payload)])
+
+    verdict = asyncio.run(
+        judge_company(
+            company_name="Example AI Org",
+            signals=signals,
+            fit_config=cfg,
+            primary=primary,
+        )
+    )
+
+    by_name = {c.name: c for c in verdict.criteria}
+    assert by_name["repeatable manual work visible"].points == 0
+    assert "no valid positive evidence" in by_name["repeatable manual work visible"].reason.lower()
+    # Criticism/allegations marked negative must never award positive growth points.
+    assert by_name["growth or hiring signals"].points == 0
+    assert "negative/critical" in by_name["growth or hiring signals"].reason.lower()
+    assert verdict.score == 15
+    # 2 cited sources -> 0.65 cap, then lowered to 0.65 * 0.6 = 0.39 for missing manual work.
+    assert verdict.confidence == 0.39
+
+
+def test_v2_prompt_and_user_prompt_include_all_scoring_guidance() -> None:
+    cfg = load_fit_config(Path(__file__).resolve().parent.parent / "config" / "fit.yaml")
+    prompt_text = (
+        Path(__file__).resolve().parent.parent / "app" / "llm" / "prompts" / "judge_v2.txt"
+    ).read_text(encoding="utf-8")
+    user_prompt = build_user_prompt(
+        company_name="Sample Co",
+        fit_config=cfg,
+        signals=_sample_signals()[:1],
+    )
+
+    lower_sys = prompt_text.lower()
+    assert "only what its verbatim" in lower_sys
+    assert "weak keyword" in lower_sys
+    assert "in-house ai" in lower_sys
+    assert "large enterprise scale" in lower_sys
+    assert "criticism" in lower_sys
+    assert "repeatable manual work visible" in lower_sys
+    assert "scoring rules:" in user_prompt.lower()
+    assert "lower" in user_prompt.lower()
