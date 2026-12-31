@@ -10,7 +10,7 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from app.db.models import Base, Company, Verdict
+from app.db.models import Base, Company, Run, Verdict
 from app.db.repositories import (
     ActiveRunExistsError,
     claim_pending_companies,
@@ -171,6 +171,61 @@ def test_single_active_run_enforced_by_database(
         latest = get_latest_run(session)
         assert latest is not None
         assert latest.id == next_run.id
+
+
+def test_create_run_marks_stale_running_run_failed(
+    session_factory: sessionmaker[Session],
+) -> None:
+    stale_started_at = datetime.now(UTC) - timedelta(minutes=16)
+    with session_scope(session_factory) as session:
+        stale_run = Run(
+            trigger="api",
+            status="running",
+            started_at=stale_started_at,
+            counts={},
+        )
+        session.add(stale_run)
+        session.flush()
+        stale_run_id = stale_run.id
+
+    with session_scope(session_factory) as session:
+        new_run = create_run(session, trigger="schedule")
+        new_run_id = new_run.id
+        assert new_run.status == "running"
+        assert new_run_id != stale_run_id
+
+    with session_scope(session_factory) as session:
+        reloaded_stale = session.get(Run, stale_run_id)
+        assert reloaded_stale is not None
+        assert reloaded_stale.status == "failed"
+        assert reloaded_stale.finished_at is not None
+        assert reloaded_stale.error is not None
+        assert "timed out" in reloaded_stale.error.lower()
+
+
+def test_create_run_rejects_recent_running_run(
+    session_factory: sessionmaker[Session],
+) -> None:
+    recent_started_at = datetime.now(UTC) - timedelta(minutes=5)
+    with session_scope(session_factory) as session:
+        recent_run = Run(
+            trigger="api",
+            status="running",
+            started_at=recent_started_at,
+            counts={},
+        )
+        session.add(recent_run)
+        session.flush()
+        recent_run_id = recent_run.id
+
+    with pytest.raises(ActiveRunExistsError), session_scope(session_factory) as session:
+        create_run(session, trigger="schedule")
+
+    with session_scope(session_factory) as session:
+        reloaded_recent = session.get(Run, recent_run_id)
+        assert reloaded_recent is not None
+        assert reloaded_recent.status == "running"
+        assert reloaded_recent.finished_at is None
 
 
 def test_signals_verdicts_sync_and_refresh(

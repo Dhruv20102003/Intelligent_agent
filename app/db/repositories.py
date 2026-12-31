@@ -21,6 +21,7 @@ _SLUG_RE = re.compile(r"[^a-z0-9]+")
 _MAX_KEY_LEN = 255
 _MAX_NAME_LEN = 300
 _MAX_URL_LEN = 2048
+_STALE_RUN_AFTER = timedelta(minutes=15)
 
 
 class ActiveRunExistsError(RuntimeError):
@@ -273,7 +274,18 @@ def request_company_refresh(session: Session, company_id: int) -> Company | None
 
 def create_run(session: Session, *, trigger: str) -> Run:
     """Create a new running Run record, enforcing the single-active-run DB constraint."""
-    run = Run(trigger=trigger, status="running", started_at=utcnow(), counts={})
+    now = utcnow()
+    session.execute(
+        update(Run)
+        .where(Run.status == "running", Run.started_at < now - _STALE_RUN_AFTER)
+        .values(
+            status="failed",
+            finished_at=now,
+            error="Run timed out after exceeding stale run limit.",
+        )
+        .execution_options(synchronize_session=False)
+    )
+    run = Run(trigger=trigger, status="running", started_at=now, counts={})
     session.add(run)
     try:
         session.flush()
