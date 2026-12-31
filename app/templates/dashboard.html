@@ -1,9 +1,15 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Company-Intelligence Agent</title>
+  {# Reload every 5s while work is in progress, every 30s when idle #}
+  {% set busy = (last_run and last_run.status == 'running') or companies | selectattr('status', 'in', ['pending',
+  'processing']) | list %}
+  <meta http-equiv="refresh"
+    content="{{ 5 if busy else 30 }};url=/{% if status_filter %}?status={{ status_filter }}{% endif %}">
   <style>
     :root {
       color-scheme: light dark;
@@ -17,7 +23,11 @@
       --warn: #f59e0b;
       --bad: #ef4444;
     }
-    * { box-sizing: border-box; }
+
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -25,56 +35,158 @@
       color: var(--text);
       line-height: 1.5;
     }
-    .wrap { max-width: 1080px; margin: 0 auto; padding: 1.5rem; }
+
+    .wrap {
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 1.5rem;
+    }
+
     header {
-      display: flex; flex-wrap: wrap; gap: 1rem;
-      justify-content: space-between; align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      justify-content: space-between;
+      align-items: center;
       margin-bottom: 1.25rem;
     }
-    h1 { font-size: 1.4rem; margin: 0; }
-    .sub { color: var(--muted); font-size: 0.9rem; margin: 0.25rem 0 0; }
+
+    h1 {
+      font-size: 1.4rem;
+      margin: 0;
+    }
+
+    .sub {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin: 0.25rem 0 0;
+    }
+
     button {
-      background: var(--accent); color: #082f49; border: 0;
-      border-radius: 6px; padding: 0.55rem 1rem; font-weight: 600;
+      background: var(--accent);
+      color: #082f49;
+      border: 0;
+      border-radius: 6px;
+      padding: 0.55rem 1rem;
+      font-weight: 600;
       cursor: pointer;
     }
+
     .notice {
-      padding: 0.75rem 1rem; border-radius: 6px; margin-bottom: 1rem;
-      border: 1px solid var(--border); background: var(--card);
+      padding: 0.75rem 1rem;
+      border-radius: 6px;
+      margin-bottom: 1rem;
+      border: 1px solid var(--border);
+      background: var(--card);
     }
-    .notice.ok { border-color: var(--ok); }
-    .notice.warn { border-color: var(--warn); }
-    .notice.error { border-color: var(--bad); }
+
+    .notice.ok {
+      border-color: var(--ok);
+    }
+
+    .notice.warn {
+      border-color: var(--warn);
+    }
+
+    .notice.error {
+      border-color: var(--bad);
+    }
+
     .card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 8px; padding: 1rem 1.1rem; margin-bottom: 1rem;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 1rem 1.1rem;
+      margin-bottom: 1rem;
     }
-    .meta { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center; font-size: 0.85rem; }
+
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      align-items: center;
+      font-size: 0.85rem;
+    }
+
     .badge {
-      display: inline-block; padding: 0.15rem 0.5rem; border-radius: 999px;
-      font-size: 0.75rem; font-weight: 600; border: 1px solid var(--border);
+      display: inline-block;
+      padding: 0.15rem 0.5rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid var(--border);
       color: var(--text);
     }
-    .badge.fit, .badge.done, .badge.completed { border-color: var(--ok); color: #86efac; }
-    .badge.unclear, .badge.pending, .badge.processing, .badge.needs_website {
-      border-color: var(--warn); color: #fde68a;
+
+    .badge.fit,
+    .badge.done,
+    .badge.completed {
+      border-color: var(--ok);
+      color: #86efac;
     }
-    .badge.not_fit, .badge.failed { border-color: var(--bad); color: #fca5a5; }
-    .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+
+    .badge.unclear,
+    .badge.pending,
+    .badge.processing,
+    .badge.needs_website {
+      border-color: var(--warn);
+      color: #fde68a;
+    }
+
+    .badge.not_fit,
+    .badge.failed {
+      border-color: var(--bad);
+      color: #fca5a5;
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 1rem 0;
+    }
+
     .filters a {
-      color: var(--muted); text-decoration: none; font-size: 0.85rem;
-      padding: 0.25rem 0.65rem; border: 1px solid var(--border); border-radius: 999px;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.85rem;
+      padding: 0.25rem 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
     }
-    .filters a.active { color: var(--text); border-color: var(--accent); }
-    .evidence { margin: 0.6rem 0 0; padding-left: 1.2rem; color: var(--muted); font-size: 0.9rem; }
+
+    .filters a.active {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+
+    .evidence {
+      margin: 0.6rem 0 0;
+      padding-left: 1.2rem;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
     .evidence blockquote {
-      margin: 0.2rem 0 0.4rem; padding-left: 0.6rem;
-      border-left: 2px solid var(--border); color: var(--text);
+      margin: 0.2rem 0 0.4rem;
+      padding-left: 0.6rem;
+      border-left: 2px solid var(--border);
+      color: var(--text);
     }
-    .muted { color: var(--muted); font-size: 0.85rem; }
-    a.site { color: var(--accent); text-decoration: none; word-break: break-all; }
+
+    .muted {
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    a.site {
+      color: var(--accent);
+      text-decoration: none;
+      word-break: break-all;
+    }
   </style>
 </head>
+
 <body>
   <div class="wrap">
     <header>
@@ -88,91 +200,94 @@
     </header>
 
     {% if notice %}
-      <div class="notice {{ notice.kind }}">{{ notice.text }}</div>
+    <div class="notice {{ notice.kind }}">{{ notice.text }}</div>
     {% endif %}
 
     <section class="card">
       <strong>Last Run</strong>
       {% if not db_configured %}
-        <p class="muted">Database is not configured yet.</p>
+      <p class="muted">Database is not configured yet.</p>
       {% elif last_run %}
-        <div class="meta" style="margin-top:0.4rem;">
-          <span class="badge {{ last_run.status }}">{{ last_run.status }}</span>
-          <span>Run #{{ last_run.id }}</span>
-          <span class="muted">Trigger: {{ last_run.trigger }}</span>
-          <span class="muted">Started: {{ last_run.started_at }}</span>
-          {% if last_run.finished_at %}
-            <span class="muted">Finished: {{ last_run.finished_at }}</span>
-          {% endif %}
-        </div>
-        {% if last_run.counts %}
-          <p class="muted" style="margin:0.4rem 0 0;">
-            Done: {{ last_run.counts.get("done", 0) }} |
-            Needs website: {{ last_run.counts.get("needs_website", 0) }} |
-            Failed: {{ last_run.counts.get("failed", 0) }} |
-            Unchanged: {{ last_run.counts.get("unchanged", 0) }} |
-            Synced: {{ last_run.counts.get("verdicts_synced", 0) }}
-          </p>
+      <div class="meta" style="margin-top:0.4rem;">
+        <span class="badge {{ last_run.status }}">{{ last_run.status }}</span>
+        <span>Run #{{ last_run.id }}</span>
+        <span class="muted">Trigger: {{ last_run.trigger }}</span>
+        <span class="muted">Started: {{ last_run.started_at }}</span>
+        {% if last_run.finished_at %}
+        <span class="muted">Finished: {{ last_run.finished_at }}</span>
         {% endif %}
-        {% if last_run.error %}
-          <p class="muted" style="color:#fca5a5;">Error: {{ last_run.error }}</p>
-        {% endif %}
+      </div>
+      {% if last_run.counts %}
+      <p class="muted" style="margin:0.4rem 0 0;">
+        Done: {{ last_run.counts.get("done", 0) }} |
+        Needs website: {{ last_run.counts.get("needs_website", 0) }} |
+        Failed: {{ last_run.counts.get("failed", 0) }} |
+        Unchanged: {{ last_run.counts.get("unchanged", 0) }} |
+        Synced: {{ last_run.counts.get("verdicts_synced", 0) }}
+      </p>
+      {% endif %}
+      {% if last_run.error %}
+      <p class="muted" style="color:#fca5a5;">Error: {{ last_run.error }}</p>
+      {% endif %}
       {% else %}
-        <p class="muted">No runs recorded yet.</p>
+      <p class="muted">No runs recorded yet.</p>
       {% endif %}
     </section>
 
     <nav class="filters" aria-label="Filter companies by status">
       <a href="/" class="{% if not status_filter %}active{% endif %}">All</a>
       {% for st in statuses %}
-        <a href="/?status={{ st }}" class="{% if status_filter == st %}active{% endif %}">{{ st }}</a>
+      <a href="/?status={{ st }}" class="{% if status_filter == st %}active{% endif %}">{{ st }}</a>
       {% endfor %}
     </nav>
 
     {% if not companies %}
-      <div class="card"><p class="muted" style="margin:0;">No companies found.</p></div>
+    <div class="card">
+      <p class="muted" style="margin:0;">No companies found.</p>
+    </div>
     {% endif %}
 
     {% for company in companies %}
-      <article class="card">
-        <div class="meta">
-          <strong>{{ company.name }}</strong>
-          <span class="badge {{ company.status }}">{{ company.status }}</span>
-          {% if company.verdict %}
-            <span class="badge {{ company.verdict.fit }}">{{ company.verdict.fit }}</span>
-            <span>Score: {{ company.verdict.score }}/100</span>
-            <span class="muted">Confidence: {{ "%.2f"|format(company.verdict.confidence) }}</span>
-            <span class="muted">Model: {{ company.verdict.model }}</span>
-          {% endif %}
-        </div>
-        {% if company.website %}
-          <p class="muted" style="margin:0.3rem 0;">{{ company.website }}</p>
-        {% endif %}
+    <article class="card">
+      <div class="meta">
+        <strong>{{ company.name }}</strong>
+        <span class="badge {{ company.status }}">{{ company.status }}</span>
         {% if company.verdict %}
-          <p style="margin:0.5rem 0;">{{ company.verdict.reasoning }}</p>
-          {% if company.verdict.follow_up_question %}
-            <p class="muted" style="margin:0.4rem 0;">
-              <strong>Follow-up:</strong> {{ company.verdict.follow_up_question }}
-            </p>
-          {% endif %}
-          {% if company.verdict.evidence %}
-            <ul class="evidence">
-              {% for ev in company.verdict.evidence %}
-                <li>
-                  <span>[signal:{{ ev.get("signal_id") }}] {{ ev.get("claim", "") }}</span>
-                  <blockquote>{{ ev.get("quote", "") }}</blockquote>
-                </li>
-              {% endfor %}
-            </ul>
-          {% endif %}
+        <span class="badge {{ company.verdict.fit }}">{{ company.verdict.fit }}</span>
+        <span>Score: {{ company.verdict.score }}/100</span>
+        <span class="muted">Confidence: {{ "%.2f"|format(company.verdict.confidence) }}</span>
+        <span class="muted">Model: {{ company.verdict.model }}</span>
         {% endif %}
-        {% if company.last_error %}
-          <p class="muted" style="color:#fca5a5; margin:0.4rem 0 0;">
-            Last error: {{ company.last_error }}
-          </p>
-        {% endif %}
-      </article>
+      </div>
+      {% if company.website %}
+      <p class="muted" style="margin:0.3rem 0;">{{ company.website }}</p>
+      {% endif %}
+      {% if company.verdict %}
+      <p style="margin:0.5rem 0;">{{ company.verdict.reasoning }}</p>
+      {% if company.verdict.follow_up_question %}
+      <p class="muted" style="margin:0.4rem 0;">
+        <strong>Follow-up:</strong> {{ company.verdict.follow_up_question }}
+      </p>
+      {% endif %}
+      {% if company.verdict.evidence %}
+      <ul class="evidence">
+        {% for ev in company.verdict.evidence %}
+        <li>
+          <span>[signal:{{ ev.get("signal_id") }}] {{ ev.get("claim", "") }}</span>
+          <blockquote>{{ ev.get("quote", "") }}</blockquote>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+      {% endif %}
+      {% if company.last_error %}
+      <p class="muted" style="color:#fca5a5; margin:0.4rem 0 0;">
+        Last error: {{ company.last_error }}
+      </p>
+      {% endif %}
+    </article>
     {% endfor %}
   </div>
 </body>
+
 </html>
