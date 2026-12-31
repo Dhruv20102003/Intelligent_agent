@@ -136,7 +136,7 @@ Copy `.env.example` to `.env` locally. **Never commit `.env` or service-account 
 | `MAX_SHEET_ROWS_PER_RUN` | No | `.env`, Render | Default `500` |
 | `FIT_CONFIG_PATH` | No | `.env`, Render | Default `config/fit.yaml` |
 | `API_BEARER_TOKEN` | Yes | `.env`, Render, **GitHub Secrets** | Generate via `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
-| `APP_BASE_URL` | Yes | **GitHub Secrets** | Live `https://...onrender.com` URL (no trailing slash) |
+| `APP_BASE_URL` | Yes | **GitHub Secrets** | Live `https://<your-app>.onrender.com` URL (no trailing slash) |
 | `ENABLE_INTERNAL_POLLER` | No | `.env`, Render | Default `true` |
 | `POLL_INTERVAL_SECONDS` | No | `.env`, Render | Default `60` |
 | `UI_RUN_COOLDOWN_SECONDS` | No | `.env`, Render | Default `120` |
